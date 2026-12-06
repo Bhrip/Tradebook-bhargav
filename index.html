@@ -243,6 +243,18 @@ tbody tr:last-child td { border-bottom: none; }
 .theme-dot.active{border-color:var(--t1);transform:scale(1.12)}
 @media (prefers-reduced-motion: reduce){.topbar::after,.orb,.animated-welcome,.signature{animation:none!important}}
 @media(max-width:640px){.market-pill{display:none}.theme-pill{padding:8px 9px;font-size:10px}}
+
+.cmd-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(8px);z-index:99999;display:none;align-items:flex-start;justify-content:center;padding:12vh 16px 16px}
+.cmd-box{width:min(640px,100%);background:var(--bg);border:1px solid var(--b2);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.6);overflow:hidden}
+.cmd-input{width:100%;padding:16px 18px;background:var(--s1);color:var(--t1);font-size:16px;border-bottom:1px solid var(--b1)}
+.cmd-item{padding:12px 16px;display:flex;justify-content:space-between;gap:12px;cursor:pointer;border-bottom:1px solid var(--b1)}
+.cmd-item:hover{background:var(--s2)}
+.pulse-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.pulse-card{background:var(--s2);border:1px solid var(--b1);border-radius:14px;padding:14px}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.cal-cell{min-height:52px;border-radius:10px;border:1px solid var(--b1);padding:6px;font-size:10px;background:var(--s1)}
+.cal-cell.win{background:var(--grn-d)} .cal-cell.loss{background:var(--red-d)}
+.preview-box{background:var(--s2);border:1px solid var(--b2);border-radius:14px;padding:16px;margin-top:14px}
 </style>
 </head>
 <body>
@@ -304,6 +316,7 @@ tbody tr:last-child td { border-bottom: none; }
   </div>
 </div>
 
+<div class="cmd-overlay" id="cmd-overlay"><div class="cmd-box"><input class="cmd-input" id="cmd-input" placeholder="Search pages or NSE/BSE symbols…"/><div id="cmd-results"></div></div></div>
 <div class="toast-wrap" id="toast-wrap"></div>
 <div id="flex-export"></div>
 
@@ -477,6 +490,73 @@ window.toast = function(msg, type='info') {
     wrap.appendChild(el); setTimeout(() => el.style.opacity = '0', 3500); setTimeout(() => el.remove(), 4000); 
 };
 
+
+const LOCAL_TICKERS=[["SHILPAMED","Shilpa Medicare","NSE"],
+["SBCL","Shivalik Bimetal Controls","NSE"],
+["INDSWFTLAB","Ind-Swift Laboratories","NSE"],
+["WINDLAS","Windlas Biotech","NSE"],
+["ROLEXRINGS","Rolex Rings","NSE"],
+["SANSERA","Sansera Engineering","NSE"],
+["SAILIFE","Sai Life Sciences","NSE"],
+["SHADOWFAX","Shadowfax Technologies","NSE"],
+["MOTILALOFS","Motilal Oswal Financial Services","NSE"],
+["VIYASH","Viyash Scientific","NSE"],
+["RELIANCE","Reliance Industries","NSE"],
+["TCS","Tata Consultancy Services","NSE"],
+["HDFCBANK","HDFC Bank","NSE"],
+["ICICIBANK","ICICI Bank","NSE"],
+["INFY","Infosys","NSE"],
+["SBIN","State Bank of India","NSE"],
+["BHARTIARTL","Bharti Airtel","NSE"],
+["ITC","ITC","NSE"],
+["LT","Larsen & Toubro","NSE"],
+["KOTAKBANK","Kotak Mahindra Bank","NSE"],
+["AXISBANK","Axis Bank","NSE"],
+["BAJFINANCE","Bajaj Finance","NSE"],
+["MARUTI","Maruti Suzuki India","NSE"],
+["SUNPHARMA","Sun Pharmaceutical","NSE"],
+["TATAMOTORS","Tata Motors","NSE"],
+["TATASTEEL","Tata Steel","NSE"],
+["NTPC","NTPC","NSE"],
+["POWERGRID","Power Grid Corporation","NSE"],
+["ONGC","Oil & Natural Gas Corporation","NSE"],
+["ADANIENT","Adani Enterprises","NSE"],
+["ULTRACEMCO","UltraTech Cement","NSE"],
+["ASIANPAINT","Asian Paints","NSE"],
+["TITAN","Titan Company","NSE"],
+["WIPRO","Wipro","NSE"],
+["HCLTECH","HCL Technologies","NSE"],
+["TECHM","Tech Mahindra","NSE"],
+["M&M","Mahindra & Mahindra","NSE"],
+["JSWSTEEL","JSW Steel","NSE"],
+["COALINDIA","Coal India","NSE"],
+["HINDALCO","Hindalco Industries","NSE"],
+["VEDL","Vedanta","NSE"],
+["HAL","Hindustan Aeronautics","NSE"],
+["BEL","Bharat Electronics","NSE"],
+["IRCTC","Indian Railway Catering & Tourism","NSE"],
+["DMART","Avenue Supermarts","NSE"],
+["INDIGO","InterGlobe Aviation","NSE"],
+["LUPIN","Lupin","NSE"],
+["CIPLA","Cipla","NSE"],
+["DRREDDY","Dr Reddy's Laboratories","NSE"],
+["DIVISLAB","Divi's Laboratories","NSE"],
+["LAURUSLABS","Laurus Labs","NSE"],
+["SOLARINDS","Solar Industries India","NSE"],
+["GOYALALUM","Goyal Aluminiums","NSE"],
+["BSE","BSE","NSE"],
+["RELIANCE","Reliance Industries","BSE"],
+["TCS","Tata Consultancy Services","BSE"],
+["SBIN","State Bank of India","BSE"]].map(([symbol,name,exchange])=>({symbol,name,exchange}));
+function searchLocalTickers(q){ q=(q||'').trim().toUpperCase(); if(!q) return []; return LOCAL_TICKERS.map(s=>{ const sym=s.symbol.toUpperCase(), nm=s.name.toUpperCase(); let score=-1; if(sym===q)score=100; else if(sym.startsWith(q))score=90; else if(nm.startsWith(q))score=80; else if(nm.split(/[^A-Z0-9]+/).some(w=>w.startsWith(q)))score=70; else if(sym.includes(q)||nm.includes(q))score=50; return {...s,score}; }).filter(x=>x.score>=0).sort((a,b)=>b.score-a.score).slice(0,8); }
+function openCmd(){ const o=document.getElementById('cmd-overlay'); o.style.display='flex'; const i=document.getElementById('cmd-input'); i.value=''; renderCmd(''); setTimeout(()=>i.focus(),30); }
+function closeCmd(){ document.getElementById('cmd-overlay').style.display='none'; }
+function renderCmd(q){ const pages=[['dashboard','Dashboard'],['portfolio','Holdings'],['impact','Capital Impact'],['pnl','P&L Book'],['analytics','Trade Analysis'],['trades','Ledger'],['settings','System']].filter(p=>p[1].toLowerCase().includes(q.toLowerCase())); const syms=searchLocalTickers(q); let html=pages.map(p=>`<div class="cmd-item" onclick="closeCmd();navigate('${p[0]}')"><span>${p[1]}</span><span style="color:var(--t3)">Page</span></div>`).join(''); html+=syms.map(s=>`<div class="cmd-item" onclick="closeCmd();openBuyModal();window.selectStock('${s.symbol}')"><span><b>${s.symbol}</b> · ${s.name}</span><span style="color:var(--acc)">${s.exchange}</span></div>`).join(''); document.getElementById('cmd-results').innerHTML=html||'<div style="padding:16px;color:var(--t3)">No matches</div>'; }
+document.addEventListener('keydown',e=>{ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){ e.preventDefault(); openCmd(); } if(e.key==='Escape') closeCmd(); });
+document.addEventListener('DOMContentLoaded',()=>{ const i=document.getElementById('cmd-input'); if(i) i.addEventListener('input',()=>renderCmd(i.value)); const o=document.getElementById('cmd-overlay'); if(o) o.addEventListener('click',e=>{ if(e.target===o) closeCmd(); }); });
+async function fetchIndex(symbol){ try{ const url=encodeURIComponent(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=1d`); const res=await fetch(`https://api.allorigins.win/get?url=${url}`); const raw=await res.json(); const data=JSON.parse(raw.contents); const m=data?.chart?.result?.[0]?.meta; if(!m?.regularMarketPrice) return null; const prev=m.chartPreviousClose||m.regularMarketPrice; return {price:m.regularMarketPrice,pct:prev?((m.regularMarketPrice-prev)/prev)*100:0}; }catch(e){ return null; } }
+async function loadMarketPulse(){ const el=document.getElementById('market-pulse'); if(!el) return; const items=[['NIFTY 50','^NSEI'],['SENSEX','^BSESN'],['BANKNIFTY','^NSEBANK']]; const out=await Promise.all(items.map(async ([label,sym])=>{ const q=await fetchIndex(sym); return `<div class="pulse-card"><div class="stat-lbl">${label}</div><div class="mono" style="font-size:18px;font-weight:800;margin-top:6px">${q?q.price.toLocaleString('en-IN',{maximumFractionDigits:2}):'—'}</div><div class="mono ${q&&q.pct>=0?'val-up':'val-dn'}">${q?(q.pct>=0?'▲ +':'▼ ')+q.pct.toFixed(2)+'%':'—'}</div></div>`; })); el.innerHTML=out.join(''); }
+
 // ==========================================================================
 // 3. INSTANT SME SEARCH API 
 // ==========================================================================
@@ -499,7 +579,8 @@ searchInput.addEventListener('input', function() {
     </div>
   `;
   
-  searchDd.innerHTML = instantHTML + '<div style="padding:14px;text-align:center;font-size:11px;color:var(--t3);text-transform:uppercase;letter-spacing:1px;">Querying Network...</div>'; 
+  const localHTML = searchLocalTickers(q).filter(r=>r.symbol!==q).map(r=>`<div class="stock-item" onclick="window.selectStock('${r.symbol}')"><div style="display:flex;align-items:center;gap:12px;min-width:0"><div class="sym" style="flex-shrink:0">${r.symbol}</div><div style="font-size:12px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${r.name}</div></div><div class="badge badge-buy" style="flex-shrink:0">${r.exchange}</div></div>`).join('');
+  searchDd.innerHTML = instantHTML + localHTML + '<div style="padding:10px;text-align:center;font-size:11px;color:var(--t3);text-transform:uppercase;letter-spacing:1px;">Live search…</div>'; 
   searchDd.style.display = 'block';
   
   clearTimeout(searchTimer);
@@ -529,7 +610,7 @@ searchInput.addEventListener('input', function() {
         </div>
       `).join('');
       
-      searchDd.innerHTML = instantHTML + apiHTML;
+      searchDd.innerHTML = instantHTML + localHTML + apiHTML;
     } catch(e) {}
   }, 250); 
 });
@@ -541,15 +622,15 @@ window.selectStock = function(s) {
 
 const PRICE_CACHE = {}, PRICE_PENDING = {};
 async function fetchPrice(symbol) { 
-  const yahooSym = symbol + '.NS'; if (PRICE_CACHE[symbol] && (Date.now() - PRICE_CACHE[symbol].ts) < 60000) return PRICE_CACHE[symbol].price; if (PRICE_PENDING[symbol]) return null; PRICE_PENDING[symbol] = true; 
-  try { 
-    const url = encodeURIComponent(`https://query1.finance.yahoo.com/v8/finance/chart/${yahooSym}?interval=1d&range=1d`);
+  const suffixes = ['.NS','.BO']; if (PRICE_CACHE[symbol] && (Date.now() - PRICE_CACHE[symbol].ts) < 60000) return PRICE_CACHE[symbol].price; if (PRICE_PENDING[symbol]) return null; PRICE_PENDING[symbol] = true; 
+  for(const suf of suffixes){ try { 
+    const url = encodeURIComponent(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol+suf}?interval=1d&range=1d`);
     const res = await fetch(`https://api.allorigins.win/get?url=${url}`);
     const rawData = await res.json();
     const data = JSON.parse(rawData.contents);
     const price = data?.chart?.result?.[0]?.meta?.regularMarketPrice; 
     if (price) { PRICE_CACHE[symbol] = { price, ts: Date.now() }; delete PRICE_PENDING[symbol]; return price; } 
-  } catch(e) {} delete PRICE_PENDING[symbol]; return null; 
+  } catch(e) {} } delete PRICE_PENDING[symbol]; return null; 
 }
 
 // ==========================================================================
@@ -779,12 +860,15 @@ async function renderDashboard() {
     </div>
     
     <div class="oracle-box"><div class="oracle-icon">✧</div><div class="oracle-text">${generateOracleInsights()}</div></div>
+    <div class="chart-card" style="margin-bottom:24px;padding:20px"><div class="chart-title" style="margin-bottom:14px">Market Pulse <span style="color:var(--t3);font-size:11px">Yahoo Finance · delayed/EOD when closed · Ctrl+K search</span></div><div class="pulse-grid" id="market-pulse"><div class="pulse-card">Loading…</div></div></div>
     
     <div class="stats-grid">
       <div class="stat-card"><div class="stat-lbl" style="color:var(--acc)">Active Capital</div><div class="stat-val val-acc" id="dash-inv">${INR(invested)}</div><div class="stat-sub">${holdings.length} active assets</div></div>
       <div class="stat-card"><div class="stat-lbl" style="color:${realPnl>=0?'var(--grn)':'var(--red)'}">Realized Yield</div><div class="stat-val ${pnlGlowClass(realPnl)}" id="dash-real">${INR(realPnl,true)}</div><div class="stat-sub">${ct.length} closed trades</div></div>
       <div class="stat-card"><div class="stat-lbl" style="color:var(--grn)">Win Rate</div><div class="stat-val">${winRate.toFixed(1)}%</div><div class="stat-sub">${wins}W / ${ct.length-wins}L</div></div>
       <div class="stat-card"><div class="stat-lbl" style="color:var(--yel)">Floating P&L</div><div class="stat-val" id="dash-unreal">...</div><div class="stat-sub">Live Link</div></div>
+      <div class="stat-card"><div class="stat-lbl" style="color:var(--red)">Current Drawdown</div><div class="stat-val">${(()=>{let peak=0,run=0,dd=0; [...ct].sort((a,b)=>new Date(a.closedDate)-new Date(b.closedDate)).forEach(t=>{run+=t.totalPnl; if(run>peak)peak=run; dd=peak-run;}); return INR(dd);})()}</div><div class="stat-sub">From realized peak</div></div>
+      <div class="stat-card"><div class="stat-lbl" style="color:var(--acc)">Capital at Risk</div><div class="stat-val">${Store.baseCapital?((invested/Store.baseCapital)*100).toFixed(1)+'%':'—'}</div><div class="stat-sub">Invested vs base capital</div></div>
     </div>
 
     <div class="chart-card" style="margin-bottom: 40px; padding: 24px;">
@@ -815,7 +899,7 @@ async function renderDashboard() {
     </div>
     <div class="chart-grid"><div class="chart-card" style="grid-column: span 2;"><div class="chart-title">Alpha Curve</div><div style="height:250px;position:relative"><canvas id="equity-chart"></canvas></div></div></div>
   `;
-  drawEquityChart(); window.calculateRisk(); 
+  drawEquityChart(); window.calculateRisk(); loadMarketPulse(); 
   
   if(holdings.length>0) {
     let totUnreal = 0;
@@ -964,6 +1048,7 @@ function renderPnl() {
       <div class="stat-card" style="border-color:rgba(16,185,129,0.3)"><div class="stat-lbl" style="color:var(--grn)">Cash Cow</div><div class="stat-val val-up elegant-glow-up">${bestStock && bestStock.pnl > 0 ? bestStock.symbol : '--'}</div><div class="stat-sub">${bestStock && bestStock.pnl > 0 ? INR(bestStock.pnl, true) : '--'}</div></div>
       <div class="stat-card" style="border-color:rgba(244,63,94,0.3)"><div class="stat-lbl" style="color:var(--red)">Capital Bleeder</div><div class="stat-val val-dn elegant-glow-dn">${worstStock && worstStock.pnl < 0 ? worstStock.symbol : 'None'}</div><div class="stat-sub">${worstStock && worstStock.pnl < 0 ? INR(worstStock.pnl, true) : '--'}</div></div>
     </div>
+    <div class="chart-card" style="margin-bottom:24px;padding:24px"><div class="chart-title">Trading Calendar</div><div class="cal-grid">${(()=>{ const byDay={}; ct.forEach(t=>{byDay[t.closedDate]=(byDay[t.closedDate]||0)+t.totalPnl;}); const days=Object.keys(byDay).sort().slice(-35); return days.map(d=>`<div class="cal-cell ${byDay[d]>=0?'win':'loss'}"><div style="font-weight:800">${DT(d)}</div><div class="mono ${pnlClass(byDay[d])}">${INR(byDay[d],true)}</div></div>`).join('')||'<div style="color:var(--t3)">No closed trades</div>'; })()}</div></div>
     <div class="chart-grid">
       <div class="chart-card" style="padding: 24px; display: flex; flex-direction: column;"><div class="chart-title">🏆 Asset Leaderboard</div><div style="flex:1; max-height:400px; overflow-y:auto; padding-right:10px;">${leaderboardRows}</div></div>
       <div class="chart-card" style="padding: 0; display: flex; flex-direction: column;"><div class="chart-title" style="padding: 24px 24px 16px;">Detailed Ledger</div><div class="tbl-wrap" style="border:none; box-shadow:none; flex:1;"><table><thead class="sticky-th"><tr><th>Asset</th><th>Qty</th><th>Buy Avg</th><th>Sell</th><th>Gross P&L</th><th>Charges</th><th>Net P&L</th><th>Return %</th></tr></thead><tbody>${tableRows}</tbody></table></div></div>
@@ -1114,10 +1199,17 @@ function importRows(rows, broker) {
     Store.rawTxns.push({ ts: tradeTs+added, type, symbol: sym, price: pr, qty: qt, date: isoDate, charges, notes: (broker==='zerodha'?'ZERODHA IMPORT':'DHAN IMPORT'), tag: (broker==='zerodha'?'Zerodha':'Dhan'), conviction: 3, dhanKey: key });
     added++;
   }
-  Store.rebuildLedger(); Store.save();
-  window.toast(`${broker==='zerodha'?'Zerodha':'Dhan'} import: ${added} trades added${skipped?`, ${skipped} skipped`:''}`, added?'success':'error');
-  navigate('pnl');
+  window._pendingImport = { broker, added, skipped, txns: Store.rawTxns.slice(-added) };
+  Store.rawTxns = Store.rawTxns.slice(0, Store.rawTxns.length-added);
+  const dates = window._pendingImport.txns.map(t=>t.date).sort();
+  const syms = [...new Set(window._pendingImport.txns.map(t=>t.symbol))];
+  const box=document.createElement('div'); box.className='preview-box'; box.id='import-preview';
+  box.innerHTML=`<div class="stat-lbl">Import Preview · ${broker==='zerodha'?'Zerodha':'Dhan'}</div><div class="stat-sub">${added} trades · ${skipped} skipped · ${syms.length} symbols · ${dates[0]||''} → ${dates[dates.length-1]||''}</div><div style="display:flex;gap:10px;margin-top:14px"><button class="btn btn-success" onclick="window.confirmImport()">Confirm Import</button><button class="btn btn-ghost" onclick="window.cancelImport()">Cancel</button></div>`;
+  document.getElementById('page-settings').appendChild(box);
+  window.toast('Preview ready. Confirm import to save trades.','info');
 }
+window.confirmImport = function(){ const p=window._pendingImport; if(!p) return; Store.rawTxns.push(...p.txns); Store.rebuildLedger(); Store.save(); window._pendingImport=null; window.toast(`${p.broker==='zerodha'?'Zerodha':'Dhan'} import: ${p.added} trades added${p.skipped?`, ${p.skipped} skipped`:''}`,'success'); navigate('pnl'); };
+window.cancelImport = function(){ window._pendingImport=null; const b=document.getElementById('import-preview'); if(b) b.remove(); window.toast('Import cancelled','info'); };
 window.importBrokerCSV = function(event, broker) {
   const file = event.target.files[0]; if(!file) return;
   const name=file.name.toLowerCase();
