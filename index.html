@@ -1040,7 +1040,7 @@ function renderSettings() {
     <div class="stats-grid" style="grid-template-columns:1fr;max-width:600px;">
       <div class="stat-card" style="border-color:var(--purp); box-shadow: 0 0 30px rgba(168,85,247,0.1);">
         <div class="stat-lbl" style="color: var(--purp)">Database Import Engine</div>
-        <div class="stat-sub" style="margin:8px 0 24px">Import your broker Tradebook file (CSV or Excel) to sync trades, holdings and P&L.</div>
+        <div class="stat-sub" style="margin:8px 0 24px">Import your broker Tradebook file (CSV or Excel) to sync trades, holdings and P&L.<br><span style="color:var(--acc);font-weight:800">Build 2026-12-06 · Dhan + Zerodha</span></div>
         <input type="file" id="dhan-csv-input" accept=".csv,.xlsx,.xls,.tsv" style="display:none;" onchange="window.importBrokerCSV(event,'dhan')"/>
         <button class="btn btn-primary" style="width:100%;margin-bottom:12px" onclick="document.getElementById('dhan-csv-input').click()">Upload Dhan Tradebook</button>
         <input type="file" id="zerodha-csv-input" accept=".csv,.xlsx,.xls,.tsv" style="display:none;" onchange="window.importBrokerCSV(event,'zerodha')"/>
