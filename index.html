@@ -14,6 +14,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=JetBrains+Mono:wght@400;500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <style>
 /* ==========================================================================
@@ -428,20 +429,26 @@ const Store = {
   rebuildLedger() {
     this.holdings = {}; this.closedTrades = [];
     this.rawTxns.sort((a,b) => { let dA = new Date(a.date).getTime(); let dB = new Date(b.date).getTime(); if(dA !== dB) return dA - dB; if(a.type !== b.type) return a.type === 'buy' ? -1 : 1; return a.ts - b.ts; });
-    
     this.rawTxns.forEach(t => {
+      const charges = parseFloat(t.charges) || 0;
       if (t.type === 'buy') {
-        if (!this.holdings[t.symbol]) this.holdings[t.symbol] = { symbol: t.symbol, qty:0, totalCost:0, avgPrice:0, buys:[] };
-        let h = this.holdings[t.symbol]; h.totalCost += t.price * t.qty; h.qty += t.qty; h.avgPrice = h.totalCost / h.qty; h.buys.push(t);
+        if (!this.holdings[t.symbol]) this.holdings[t.symbol] = { symbol: t.symbol, qty:0, totalCost:0, avgPrice:0, buys:[], chargePool:0 };
+        let h = this.holdings[t.symbol]; h.totalCost += t.price * t.qty; h.qty += t.qty; h.avgPrice = h.totalCost / h.qty; h.chargePool = (h.chargePool||0) + charges; h.buys.push(t);
       } else if (t.type === 'sell') {
         let h = this.holdings[t.symbol]; if (!h || h.qty <= 0) return;
-        let sellQty = Math.min(h.qty, t.qty); let pnl = (t.price - h.avgPrice) * sellQty; let pct = ((t.price - h.avgPrice) / h.avgPrice) * 100;
-        let firstBuy = h.buys[0] || t; 
+        let sellQty = Math.min(h.qty, t.qty);
+        let grossPnl = (t.price - h.avgPrice) * sellQty;
+        let allocBuyCharges = h.qty > 0 ? (h.chargePool||0) * (sellQty / h.qty) : 0;
+        let totalCharges = allocBuyCharges + charges;
+        let pnl = grossPnl - totalCharges;
+        let pct = ((t.price - h.avgPrice) / h.avgPrice) * 100;
+        let firstBuy = h.buys[0] || t;
         let isIntraday = false; let holdDays = 0;
         if(t.date === firstBuy.date) { isIntraday = true; holdDays = 0; } else { holdDays = Math.max(1, Math.ceil((new Date(t.date) - new Date(firstBuy.date)) / 86400000)); }
-        let tradeValue = h.avgPrice * sellQty; 
-        h.qty -= sellQty; h.totalCost -= (h.avgPrice * sellQty);
-        this.closedTrades.push({ symbol: t.symbol, openDate: firstBuy.date, closedDate: t.date, tradeValue: tradeValue, totalPnl: pnl, pct: pct, isPartial: h.qty > 0, holdDays, isIntraday, tag: firstBuy.tag || 'Other', conviction: firstBuy.conviction || 3, refTs: t.ts });
+        let tradeValue = h.avgPrice * sellQty;
+        const buyAvg = h.avgPrice;
+        h.qty -= sellQty; h.totalCost -= (h.avgPrice * sellQty); h.chargePool = Math.max(0,(h.chargePool||0)-allocBuyCharges);
+        this.closedTrades.push({ symbol: t.symbol, qty: sellQty, buyAvg, sellPrice: t.price, openDate: firstBuy.date, closedDate: t.date, tradeValue: tradeValue, grossPnl, charges: totalCharges, totalPnl: pnl, pct: pct, isPartial: h.qty > 0, holdDays, isIntraday, tag: firstBuy.tag || 'Other', conviction: firstBuy.conviction || 3, refTs: t.ts });
         if (h.qty <= 0) delete this.holdings[t.symbol];
       }
     });
@@ -910,13 +917,20 @@ window.exportToCSV = function() {
   const link = document.createElement("a"); link.setAttribute("href", URL.createObjectURL(blob)); link.setAttribute("download", `TradeBook_Export.csv`); link.click();
 };
 
+window.exportPnlCSV = function() {
+  const rows = [["Symbol","Qty","Buy Date","Sell Date","Buy Avg","Sell Price","Gross P&L","Charges","Net P&L","Return %"]];
+  [...Store.closedTrades].sort((a,b)=>new Date(a.closedDate)-new Date(b.closedDate)).forEach(t=>rows.push([t.symbol,t.qty||'',t.openDate,t.closedDate,(t.buyAvg||0).toFixed(2),(t.sellPrice||0).toFixed(2),(t.grossPnl??t.totalPnl).toFixed(2),(t.charges||0).toFixed(2),t.totalPnl.toFixed(2),t.pct.toFixed(2)]));
+  const blob = new Blob([rows.map(r=>r.join(",")).join("\n")], {type:'text/csv;charset=utf-8;'});
+  const link = document.createElement("a"); link.setAttribute("href", URL.createObjectURL(blob)); link.setAttribute("download", `TradeBook_PnL_Statement.csv`); link.click();
+};
+
 function renderPnl() {
   const el = document.getElementById('page-pnl'); const ct = Store.closedTrades;
-  if(ct.length === 0) { el.innerHTML = `<div style="text-align:center; padding: 100px 20px; color:var(--t3);">No realized P&L data yet.</div>`; return; }
-  const stockMap = {}; let totalPnl = 0;
+  if(ct.length === 0) { el.innerHTML = `<div style="text-align:center; padding: 100px 20px; color:var(--t3);">No realized P&L data yet.<br><br><button class="btn btn-primary" onclick="navigate('settings')">Import Dhan Tradebook</button></div>`; return; }
+  const stockMap = {}; let totalPnl = 0; let totalGross = 0; let totalCharges = 0;
   ct.forEach(t => {
     if(!stockMap[t.symbol]) stockMap[t.symbol] = { pnl: 0, trades: 0 };
-    stockMap[t.symbol].pnl += t.totalPnl; stockMap[t.symbol].trades += 1; totalPnl += t.totalPnl;
+    stockMap[t.symbol].pnl += t.totalPnl; stockMap[t.symbol].trades += 1; totalPnl += t.totalPnl; totalGross += (t.grossPnl ?? t.totalPnl); totalCharges += (t.charges || 0);
   });
   const sortedStocks = Object.keys(stockMap).map(s => ({symbol: s, ...stockMap[s]})).sort((a,b)=>b.pnl - a.pnl);
   const bestStock = sortedStocks[0]; const worstStock = sortedStocks[sortedStocks.length-1];
@@ -935,22 +949,24 @@ function renderPnl() {
 
   const sortedCt = [...ct].sort((a,b)=> b.refTs - a.refTs);
   let tableRows = sortedCt.map(t => {
-    return `<tr><td><div style="font-weight:800; color:var(--t1);">${t.symbol}</div></td><td class="mono" style="font-size:12px; color:var(--t2);">${DT(t.openDate)} <br> ${DT(t.closedDate)}</td><td class="mono ${pnlClass(t.totalPnl)}" style="font-weight:800">${INR(t.totalPnl, true)}</td><td class="mono ${pnlClass(t.pct)}">${t.pct >= 0 ? '+' : ''}${t.pct.toFixed(2)}%</td></tr>`;
+    return `<tr><td><div style="font-weight:800; color:var(--t1);">${t.symbol}</div><div style="font-size:10px;color:var(--t3)">${DT(t.openDate)} → ${DT(t.closedDate)}</div></td><td class="mono">${t.qty||'-'}</td><td class="mono">${INR(t.buyAvg||0)}</td><td class="mono">${INR(t.sellPrice||0)}</td><td class="mono ${pnlClass(t.grossPnl ?? t.totalPnl)}">${INR(t.grossPnl ?? t.totalPnl, true)}</td><td class="mono" style="color:var(--red)">${INR(t.charges||0)}</td><td class="mono ${pnlClass(t.totalPnl)}" style="font-weight:800">${INR(t.totalPnl, true)}</td><td class="mono ${pnlClass(t.pct)}">${t.pct >= 0 ? '+' : ''}${t.pct.toFixed(2)}%</td></tr>`;
   }).join('');
 
   el.innerHTML = `
     <div style="margin-bottom: 24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
       <h2 style="font-size: 32px; font-weight: 800;">Profit & Loss Book</h2>
-      <button class="btn btn-ghost" onclick="window.exportToCSV()">📥 Download Data</button>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-ghost" onclick="window.exportPnlCSV()">📥 P&L Statement</button><button class="btn btn-ghost" onclick="window.exportToCSV()">📥 Trade Data</button></div>
     </div>
     <div class="stats-grid">
-      <div class="stat-card"><div class="stat-lbl" style="color:var(--acc)">Net Realized P&L</div><div class="stat-val ${pnlGlowClass(totalPnl)}">${INR(totalPnl, true)}</div></div>
+      <div class="stat-card"><div class="stat-lbl" style="color:var(--acc)">Net Realized P&L</div><div class="stat-val ${pnlGlowClass(totalPnl)}">${INR(totalPnl, true)}</div><div class="stat-sub">After charges</div></div>
+      <div class="stat-card"><div class="stat-lbl" style="color:var(--t2)">Gross P&L</div><div class="stat-val ${pnlGlowClass(totalGross)}">${INR(totalGross, true)}</div><div class="stat-sub">Before charges</div></div>
+      <div class="stat-card"><div class="stat-lbl" style="color:var(--red)">Total Charges</div><div class="stat-val val-dn">${INR(totalCharges)}</div><div class="stat-sub">Brokerage, STT, GST etc.</div></div>
       <div class="stat-card" style="border-color:rgba(16,185,129,0.3)"><div class="stat-lbl" style="color:var(--grn)">Cash Cow</div><div class="stat-val val-up elegant-glow-up">${bestStock && bestStock.pnl > 0 ? bestStock.symbol : '--'}</div><div class="stat-sub">${bestStock && bestStock.pnl > 0 ? INR(bestStock.pnl, true) : '--'}</div></div>
       <div class="stat-card" style="border-color:rgba(244,63,94,0.3)"><div class="stat-lbl" style="color:var(--red)">Capital Bleeder</div><div class="stat-val val-dn elegant-glow-dn">${worstStock && worstStock.pnl < 0 ? worstStock.symbol : 'None'}</div><div class="stat-sub">${worstStock && worstStock.pnl < 0 ? INR(worstStock.pnl, true) : '--'}</div></div>
     </div>
     <div class="chart-grid">
       <div class="chart-card" style="padding: 24px; display: flex; flex-direction: column;"><div class="chart-title">🏆 Asset Leaderboard</div><div style="flex:1; max-height:400px; overflow-y:auto; padding-right:10px;">${leaderboardRows}</div></div>
-      <div class="chart-card" style="padding: 0; display: flex; flex-direction: column;"><div class="chart-title" style="padding: 24px 24px 16px;">Detailed Ledger</div><div class="tbl-wrap" style="border:none; box-shadow:none; flex:1;"><table><thead class="sticky-th"><tr><th>Asset</th><th>Entry/Exit</th><th>Net P&L</th><th>Return %</th></tr></thead><tbody>${tableRows}</tbody></table></div></div>
+      <div class="chart-card" style="padding: 0; display: flex; flex-direction: column;"><div class="chart-title" style="padding: 24px 24px 16px;">Detailed Ledger</div><div class="tbl-wrap" style="border:none; box-shadow:none; flex:1;"><table><thead class="sticky-th"><tr><th>Asset</th><th>Qty</th><th>Buy Avg</th><th>Sell</th><th>Gross P&L</th><th>Charges</th><th>Net P&L</th><th>Return %</th></tr></thead><tbody>${tableRows}</tbody></table></div></div>
     </div>
   `;
 }
@@ -1024,44 +1040,96 @@ function renderSettings() {
     <div class="stats-grid" style="grid-template-columns:1fr;max-width:600px;">
       <div class="stat-card" style="border-color:var(--purp); box-shadow: 0 0 30px rgba(168,85,247,0.1);">
         <div class="stat-lbl" style="color: var(--purp)">Database Import Engine</div>
-        <div class="stat-sub" style="margin:8px 0 24px">Import your TradeBook Backup or Dhan CSV to sync history.</div>
-        <input type="file" id="dhan-csv-input" accept=".csv" style="display:none;" onchange="window.importDhanCSV(event)"/>
-        <button class="btn btn-primary" style="width:100%" onclick="document.getElementById('dhan-csv-input').click()">Upload Backup CSV</button>
+        <div class="stat-sub" style="margin:8px 0 24px">Import your Dhan Tradebook file (CSV or Excel) to sync trades, holdings and P&L.</div>
+        <input type="file" id="dhan-csv-input" accept=".csv,.xlsx,.xls,.tsv" style="display:none;" onchange="window.importDhanCSV(event)"/>
+        <button class="btn btn-primary" style="width:100%" onclick="document.getElementById('dhan-csv-input').click()">Upload Dhan Tradebook</button>
       </div>
       <div class="stat-card"><div class="stat-lbl" style="color:var(--red)">System Purge</div><div class="stat-sub" style="margin:8px 0 24px; color:var(--t3)">Permanently destroy all local files.</div><button class="btn btn-danger" style="width:100%" onclick="if(confirm('Are you sure?')) { localStorage.removeItem('tb_v5_pro'); window.Store.rawTxns = []; window.Store.rebuildLedger(); window.location.reload(); }">Format Drive</button></div>
     </div>`;
 }
 
-const DhanMapper = { "ONE 97 COMMUNICATIONS": "PAYTM", "NYKAA": "NYKAA", "FSN E-COMMERCE VENTURES": "NYKAA", "BLS INTERNATIONAL SERVICES": "BLS", "PIRAMAL PHARMA": "PPLPHARMA", "TIME TECHNOPLAST": "TIMETECHNO", "ONESOURCE SPECIALTY PHARMA": "ONESOURCE", "SAI LIFE SCIENCES": "SAILIFE", "LAURUS LABS": "LAURUSLABS", "EDELWEISS FINANCIAL SERVICES": "EDELWEISS", "ARMAN FINANCIAL SERVICES": "ARMANFIN", "SHRIRAM FINANCE": "SHRIRAMFIN", "PRIVI SPECIALITY CHEMICALS": "PRIVISCL", "AU SMALL FINANCE BANK": "AUBANK", "ADITYA BIRLA CAPITAL": "ABCAPITAL", "BANK OF INDIA": "BANKINDIA", "AARTI PHARMA LABS": "AARTIPHARM", "TD POWER SYSTEMS": "TDPOWERSYS", "SENORES PHARMACEUTICALS": "SENORES", "IIFL FINANCE": "IIFL", "WINDLAS BIOTECH": "WINDLAS", "AXIS BANK": "AXISBANK", "ADITYA INFOTECH LIMITED": "ADITYAINFO", "HBL ENGINEERING": "HBLPOWER", "GARWARE HI-TECH FILMS": "GARHTECH", "INTERARCH BUILDING SOLUTIONS": "INTERARCH", "INTERARCH BUILDING PRODUCTS": "INTERARCH", "SARDA ENERGY & MINERALS": "SARDAEN", "GROWW": "GROWW" };
+const DhanMapper = { "ONE 97 COMMUNICATIONS": "PAYTM", "NYKAA": "NYKAA", "FSN E-COMMERCE VENTURES": "NYKAA", "BLS INTERNATIONAL SERVICES": "BLS", "PIRAMAL PHARMA": "PPLPHARMA", "TIME TECHNOPLAST": "TIMETECHNO", "ONESOURCE SPECIALTY PHARMA": "ONESOURCE", "SAI LIFE SCIENCES": "SAILIFE", "LAURUS LABS": "LAURUSLABS", "EDELWEISS FINANCIAL SERVICES": "EDELWEISS", "ARMAN FINANCIAL SERVICES": "ARMANFIN", "SHRIRAM FINANCE": "SHRIRAMFIN", "PRIVI SPECIALITY CHEMICALS": "PRIVISCL", "AU SMALL FINANCE BANK": "AUBANK", "ADITYA BIRLA CAPITAL": "ABCAPITAL", "BANK OF INDIA": "BANKINDIA", "AARTI PHARMA LABS": "AARTIPHARM", "TD POWER SYSTEMS": "TDPOWERSYS", "SENORES PHARMACEUTICALS": "SENORES", "IIFL FINANCE": "IIFL", "WINDLAS BIOTECH": "WINDLAS", "AXIS BANK": "AXISBANK", "ADITYA INFOTECH LIMITED": "ADITYAINFO", "HBL ENGINEERING": "HBLPOWER", "GARWARE HI-TECH FILMS": "GARHTECH", "INTERARCH BUILDING SOLUTIONS": "INTERARCH", "INTERARCH BUILDING PRODUCTS": "INTERARCH", "SARDA ENERGY & MINERALS": "SARDAEN", "GROWW": "GROWW", "SHILPA MEDICARE": "SHILPAMED", "SHIVALIK BIMETAL CONTROLS": "SBCL", "IND SWIFT LABORATORIES": "INDSWFTLAB", "IND-SWIFT LABORATORIES": "INDSWFTLAB", "ROLEX RINGS": "ROLEXRINGS", "SANSERA ENGINEERING": "SANSERA", "MOTILAL OSWAL FINANCIAL SERVICES": "MOTILALOFS", "SHADOWFAX TECHNOLOGIES": "SHADOWFAX", "VIYASH SCIENTIFIC": "VIYASH", "RATEGAIN TRAVEL TECHNOLOGIES": "RATEGAIN", "ASTRA MICROWAVE PRODUCTS": "ASTRAMICRO", "RELIANCE INDUSTRIES": "RELIANCE", "TATA CONSULTANCY SERVICES": "TCS", "HDFC BANK": "HDFCBANK", "ICICI BANK": "ICICIBANK", "INFOSYS": "INFY", "STATE BANK OF INDIA": "SBIN", "BHARTI AIRTEL": "BHARTIARTL", "LARSEN & TOUBRO": "LT", "KOTAK MAHINDRA BANK": "KOTAKBANK", "BAJAJ FINANCE": "BAJFINANCE", "MARUTI SUZUKI INDIA": "MARUTI", "SUN PHARMACEUTICAL INDUSTRIES": "SUNPHARMA", "TATA MOTORS": "TATAMOTORS", "TATA STEEL": "TATASTEEL", "NTPC": "NTPC", "POWER GRID CORPORATION OF INDIA": "POWERGRID", "OIL & NATURAL GAS CORPORATION": "ONGC", "ADANI ENTERPRISES": "ADANIENT", "ULTRATECH CEMENT": "ULTRACEMCO", "ASIAN PAINTS": "ASIANPAINT", "NESTLE INDIA": "NESTLEIND", "TITAN COMPANY": "TITAN", "WIPRO": "WIPRO", "HCL TECHNOLOGIES": "HCLTECH", "TECH MAHINDRA": "TECHM", "MAHINDRA & MAHINDRA": "M&M", "JSW STEEL": "JSWSTEEL", "COAL INDIA": "COALINDIA", "HINDALCO INDUSTRIES": "HINDALCO", "VEDANTA": "VEDL", "HINDUSTAN AERONAUTICS": "HAL", "BHARAT ELECTRONICS": "BEL", "AVENUE SUPERMARTS": "DMART", "INTERGLOBE AVIATION": "INDIGO", "LUPIN": "LUPIN", "TORRENT PHARMACEUTICALS": "TORNTPHARM", "AUROBINDO PHARMA": "AUROPHARMA", "BIOCON": "BIOCON", "ALKEM LABORATORIES": "ALKEM", "GLENMARK PHARMACEUTICALS": "GLENMARK", "MANKIND PHARMA": "MANKIND", "ZYDUS LIFESCIENCES": "ZYDUSLIFE", "CIPLA": "CIPLA" };
 function getCleanSymbol(name) { let upper = name.toUpperCase().trim(); if(DhanMapper[upper]) return DhanMapper[upper]; return upper.replace(/ LTD\.?| LIMITED| CORP\.?| INC\.?/g, '').split(' ')[0].substring(0, 10); }
 
+function splitDelimited(line, delim) {
+  const out=[]; let cur='', q=false;
+  for(let i=0;i<line.length;i++){ const ch=line[i];
+    if(ch==='"'){ if(q && line[i+1]==='"'){cur+='"'; i++;} else q=!q; }
+    else if(ch===delim && !q){ out.push(cur.trim()); cur=''; }
+    else cur+=ch;
+  }
+  out.push(cur.trim()); return out;
+}
+function parseDhanDate(raw) {
+  if(raw===undefined||raw===null) return '';
+  if(typeof raw==='number' && raw>20000) { const d=new Date(Math.round((raw-25569)*86400000)); return d.toISOString().slice(0,10); }
+  const v=String(raw).trim(); if(!v) return '';
+  let m=v.match(/(\d{4})-(\d{1,2})-(\d{1,2})/); if(m) return `${m[1]}-${String(m[2]).padStart(2,'0')}-${String(m[3]).padStart(2,'0')}`;
+  m=v.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/); if(m) return `${m[3]}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`;
+  m=v.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2})\b/); if(m) return `20${m[3]}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`;
+  const d=new Date(v); return isNaN(d) ? '' : d.toISOString().slice(0,10);
+}
+function numVal(v){ return parseFloat(String(v??'').replace(/[₹,\s]/g,'')) || 0; }
+function importRows(rows) {
+  const norm = rows.map(r => (r||[]).map(c => String(c??'').trim()));
+  let headerIdx = norm.findIndex(r => { const j=r.join(' ').toLowerCase(); return (j.includes('quantity')||j.includes('qty')) && j.includes('price') && (j.includes('symbol')||j.includes('name')||j.includes('scrip')); });
+  if(headerIdx < 0) headerIdx = 0;
+  const headers = norm[headerIdx].map(h=>h.toLowerCase().replace(/["']/g,'').trim());
+  const find = (...keys) => headers.findIndex(h => keys.some(k => h===k || h.includes(k)));
+  const symIdx = find('symbol','scrip','security','instrument','name');
+  const typeIdx = find('buy/sell','trade type','side','transaction type','type');
+  const dateIdx = find('trade date','date','order date');
+  const timeIdx = find('trade time','time');
+  const qtyIdx = find('quantity/lot','quantity','qty','traded qty','trade qty');
+  const priceIdx = find('trade price','avg price','average price','price','rate');
+  const statusIdx = find('status');
+  const idIdx = find('trade id','order id','tradeid','orderid');
+  const totalChargeIdx = headers.findIndex(h=>h.includes('total charges')||h==='charges'||h.includes('total charge'));
+  const chargeIdxs = headers.map((h,i)=>({h,i})).filter(x=>['brokerage','stt','transaction charge','exchange charge','gst','sebi','stamp duty','turnover'].some(k=>x.h.includes(k))).map(x=>x.i);
+  if(symIdx<0||qtyIdx<0||priceIdx<0||dateIdx<0) { window.toast('Dhan columns not found. Use Tradebook export with Symbol/Name, Date, Qty, Price.','error'); return; }
+  const seen = new Set(Store.rawTxns.map(t=>t.dhanKey).filter(Boolean));
+  let added=0, skipped=0;
+  for(let i=headerIdx+1;i<norm.length;i++){
+    const row=norm[i]; if(!row.join('').trim()) continue;
+    if(statusIdx!==-1 && row[statusIdx] && !['traded','complete','completed','executed','success'].includes(row[statusIdx].toLowerCase())) { skipped++; continue; }
+    const rawSym=row[symIdx]||''; if(!rawSym) { skipped++; continue; }
+    const sym = (/^[A-Z0-9&\-\.]{2,20}$/.test(rawSym.toUpperCase()) && headers[symIdx].includes('symbol')) ? rawSym.toUpperCase().replace(/\.NS$|\.BO$/,'') : getCleanSymbol(rawSym);
+    const sideRaw=(typeIdx>=0?row[typeIdx]:'').toLowerCase();
+    const type = sideRaw.startsWith('s') ? 'sell' : 'buy';
+    const isoDate=parseDhanDate(row[dateIdx]); if(!isoDate) { skipped++; continue; }
+    const pr=numVal(row[priceIdx]); const qt=Math.abs(parseInt(String(row[qtyIdx]).replace(/,/g,''))||0);
+    if(!sym||!pr||!qt) { skipped++; continue; }
+    let charges = totalChargeIdx>=0 ? numVal(row[totalChargeIdx]) : chargeIdxs.reduce((a,idx)=>a+Math.abs(numVal(row[idx])),0);
+    const tradeId = idIdx>=0 ? row[idIdx] : '';
+    const key = tradeId ? `id|${tradeId}` : `${sym}|${type}|${isoDate}|${timeIdx>=0?row[timeIdx]:''}|${qt}|${pr}`;
+    if(seen.has(key)) { skipped++; continue; }
+    seen.add(key);
+    const tradeTs = new Date(isoDate+'T'+((timeIdx>=0&&row[timeIdx])?row[timeIdx]:'00:00:00')).getTime() || (Date.now()+added);
+    Store.rawTxns.push({ ts: tradeTs+added, type, symbol: sym, price: pr, qty: qt, date: isoDate, charges, notes: 'DHAN IMPORT', tag: 'Dhan', conviction: 3, dhanKey: key });
+    added++;
+  }
+  Store.rebuildLedger(); Store.save();
+  window.toast(`Dhan import: ${added} trades added${skipped?`, ${skipped} skipped`:''}`, added?'success':'error');
+  navigate('pnl');
+}
 window.importDhanCSV = function(event) {
-  const file = event.target.files[0]; if(!file) return; const reader = new FileReader();
+  const file = event.target.files[0]; if(!file) return;
+  const name=file.name.toLowerCase();
+  const reader = new FileReader();
   reader.onload = function(e) {
-    const lines = e.target.result.split('\n'); if (lines.length < 2) return window.toast('Invalid File Matrix', 'error');
-    const headers = lines[0].toLowerCase().replace(/["']/g, '').split(',');
-    let symIdx = headers.findIndex(h => h === 'name' || h.includes('symbol')); let typeIdx = headers.findIndex(h => h === 'buy/sell' || h.includes('trade type') || h === 'type'); let dateIdx = headers.findIndex(h => h === 'date' || h.includes('trade date')); let timeIdx = headers.findIndex(h => h === 'time'); let qtyIdx = headers.findIndex(h => h === 'quantity/lot' || h.includes('qty') || h === 'quantity'); let priceIdx = headers.findIndex(h => h === 'trade price' || h.includes('price')); let statusIdx = headers.findIndex(h => h === 'status');
-    let rawTrades = [];
-    for(let i = 1; i < lines.length; i++) {
-      if(!lines[i].trim()) continue; let row = lines[i].split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(s=>s.replace(/["']/g, '').trim());
-      if(row.length < priceIdx) continue; if (statusIdx !== -1 && !['traded', 'complete', 'executed'].includes(row[statusIdx].toLowerCase())) continue;
-      rawTrades.push(row);
-    }
-    rawTrades.sort((a, b) => {
-      let dA = a[dateIdx].includes('-') ? a[dateIdx] : a[dateIdx].split('/').reverse().join('-'); let dB = b[dateIdx].includes('-') ? b[dateIdx] : b[dateIdx].split('/').reverse().join('-');
-      return new Date(dA + 'T' + (a[timeIdx]||'00:00:00') + 'Z').getTime() - new Date(dB + 'T' + (b[timeIdx]||'00:00:00') + 'Z').getTime();
-    });
-    let c = 0;
-    rawTrades.forEach(row => {
-      const sym = getCleanSymbol(row[symIdx]); const type = (row[typeIdx].toLowerCase().includes('b')) ? 'buy' : 'sell';
-      let rawDate = row[dateIdx]; let isoDate = rawDate.includes('-') ? rawDate : rawDate.split('/').reverse().join('-');
-      let tradeTs = new Date(isoDate + 'T' + (row[timeIdx]||'00:00:00')).getTime() || (Date.now() + c);
-      const pr = parseFloat(row[priceIdx]); const qt = parseInt(row[qtyIdx]);
-      if(!sym || isNaN(pr) || isNaN(qt)) return;
-      Store.rawTxns.push({ ts: tradeTs, type, symbol: sym, price: pr, qty: qt, date: isoDate, notes: 'IMPORTED', tag: 'Imported', conviction: 3 }); c++;
-    });
-    Store.rebuildLedger(); Store.save(); event.target.value = ''; window.toast(`Parsed ${c} records`, 'success'); renderPage(currentPage);
-  }; reader.readAsText(file);
+    try {
+      if(name.endsWith('.xlsx')||name.endsWith('.xls')) {
+        const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array'});
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        importRows(XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}));
+      } else {
+        const text=e.target.result; const delim = name.endsWith('.tsv') || text.includes('\t') ? '\t' : ',';
+        importRows(text.split(/\r?\n/).map(l=>splitDelimited(l,delim)));
+      }
+    } catch(err) { window.toast('Could not read this Dhan file','error'); }
+    event.target.value='';
+  };
+  if(name.endsWith('.xlsx')||name.endsWith('.xls')) reader.readAsArrayBuffer(file); else reader.readAsText(file);
 };
 </script>
 </body>
