@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="aurora">
+<html lang="en" data-theme="obsidian">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no"/>
 <title>TradeBook — Institutional Terminal</title>
 
-<meta name="theme-color" content="#050510">
+<meta name="theme-color" content="#0D1B2A">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
@@ -21,6 +21,7 @@
    ========================================================================== */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+:root[data-theme="obsidian"] { --bg:#0D1B2A; --bg-grad:#16283f; --s1:rgba(13,27,42,0.72); --s2:rgba(201,168,76,0.10); --b1:rgba(201,168,76,0.20); --b2:rgba(201,168,76,0.42); --t1:#F5EFE0; --t2:#C9BFA6; --t3:#8A7F63; --acc:#C9A84C; --acc-glow:rgba(201,168,76,0.45); --grn:#2FBF71; --grn-glow:rgba(47,191,113,0.4); --grn-d:rgba(47,191,113,0.14); --red:#E5484D; --red-glow:rgba(229,72,77,0.4); --red-d:rgba(229,72,77,0.14); --yel:#C9A84C; --yel-d:rgba(201,168,76,0.16); --purp:#8B7BC7; --orb-1:#C9A84C; --orb-2:#1D4E6B; --orb-3:#7A5C14; --shadow-base:0 18px 50px rgba(0,0,0,0.45); }
 :root[data-theme="aurora"] { --bg:#09090b; --bg-grad:#11111a; --s1:rgba(24,24,27,0.6); --s2:rgba(39,39,42,0.6); --b1:rgba(255,255,255,0.08); --b2:rgba(255,255,255,0.15); --t1:#fafafa; --t2:#a1a1aa; --t3:#71717a; --acc:#3b82f6; --acc-glow:rgba(59,130,246,0.3); --grn:#10b981; --grn-glow:rgba(16,185,129,0.3); --grn-d:rgba(16,185,129,0.15); --red:#ef4444; --red-glow:rgba(239,68,68,0.3); --red-d:rgba(239,68,68,0.15); --yel:#f59e0b; --yel-d:rgba(245,158,11,0.15); --purp:#a855f7; --orb-1:#1d4ed8; --orb-2:#6b21a8; --orb-3:#047857; }
 :root[data-theme="hologram"] { --bg:#050510; --bg-grad:#1a1a3a; --s1:rgba(20,20,45,0.4); --s2:rgba(30,30,70,0.6); --b1:rgba(168,85,247,0.2); --b2:rgba(0,240,255,0.3); --t1:#ffffff; --t2:#a5b4fc; --t3:#6366f1; --acc:#00f0ff; --acc-glow:rgba(0,240,255,0.5); --grn:#10b981; --grn-glow:rgba(16,185,129,0.5); --grn-d:rgba(16,185,129,0.2); --red:#f43f5e; --red-glow:rgba(244,63,94,0.5); --red-d:rgba(244,63,94,0.2); --yel:#facc15; --yel-d:rgba(250,204,21,0.2); --purp:#a855f7; --orb-1:#a855f7; --orb-2:#00f0ff; --orb-3:#3b82f6; }
 :root[data-theme="light"] { --bg:#F3F4F6; --bg-grad:#FFFFFF; --s1:rgba(255,255,255,0.7); --s2:rgba(255,255,255,0.9); --b1:rgba(0,0,0,0.08); --b2:rgba(0,0,0,0.15); --t1:#111827; --t2:#4B5563; --t3:#9CA3AF; --acc:#2563EB; --acc-glow:rgba(37,99,235,0.2); --grn:#059669; --grn-glow:rgba(5,150,105,0.3); --grn-d:rgba(5,150,105,0.1); --red:#DC2626; --red-glow:rgba(220,38,38,0.3); --red-d:rgba(220,38,38,0.1); --yel:#D97706; --yel-d:rgba(217,119,6,0.1); --purp:#7C3AED; --orb-1:#93C5FD; --orb-2:#C4B5FD; --orb-3:#6EE7B7; }
@@ -224,6 +225,23 @@ tbody tr:last-child td { border-bottom: none; }
   /* Toast */
   .toast-wrap { bottom: 16px; right: 16px; left: 16px; align-items: center; }
 }
+
+/* Modern UI layer: Obsidian Gold polish */
+.topbar{overflow:hidden}
+.topbar::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,transparent,var(--acc),transparent);background-size:200% 100%;animation:sweepGradient 5s ease infinite;opacity:.8}
+.stat-card,.chart-card,.oracle-box{position:relative}
+.stat-card::before,.chart-card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(135deg,var(--b2),transparent 40%,var(--b1));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.stat-card:hover,.chart-card:hover{box-shadow:0 18px 44px rgba(0,0,0,.35),0 0 0 1px var(--b2),0 0 28px var(--acc-glow)}
+.market-pill{display:inline-flex;align-items:center;gap:7px;padding:8px 12px;border-radius:999px;border:1px solid var(--b1);background:var(--s2);color:var(--t2);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.market-dot{width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 10px var(--red-glow)}
+.market-pill.open .market-dot{background:var(--grn);box-shadow:0 0 12px var(--grn-glow);animation:boxBreathUp 2s infinite alternate ease-in-out}
+.theme-pill{padding:8px 12px;border-radius:999px;border:1px solid var(--b2);background:linear-gradient(135deg,var(--s2),transparent);color:var(--acc);font-size:11px;font-weight:900;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;white-space:nowrap}
+.theme-dots{display:flex;gap:8px;justify-content:center;margin-top:14px}
+.theme-dot{width:18px;height:18px;border-radius:50%;border:2px solid transparent;cursor:pointer;transition:transform .2s ease,border-color .2s ease}
+.theme-dot:hover{transform:scale(1.15)}
+.theme-dot.active{border-color:var(--t1);transform:scale(1.12)}
+@media (prefers-reduced-motion: reduce){.topbar::after,.orb,.animated-welcome,.signature{animation:none!important}}
+@media(max-width:640px){.market-pill{display:none}.theme-pill{padding:8px 9px;font-size:10px}}
 </style>
 </head>
 <body>
@@ -252,6 +270,12 @@ tbody tr:last-child td { border-bottom: none; }
     <div class="sb-footer">
       <div class="signature">Bhargav AI</div>
       <div id="sb-stats" style="font-size: 12px; color: var(--t3); font-weight:600; margin-top:8px; letter-spacing:0.1em;">0 Positions</div>
+      <div class="theme-dots" id="theme-dots">
+        <button class="theme-dot" data-theme-pick="obsidian" title="Obsidian Gold" style="background:linear-gradient(135deg,#0D1B2A,#C9A84C)"></button>
+        <button class="theme-dot" data-theme-pick="aurora" title="Aurora" style="background:linear-gradient(135deg,#3b82f6,#a855f7)"></button>
+        <button class="theme-dot" data-theme-pick="hologram" title="Hologram" style="background:linear-gradient(135deg,#00f0ff,#a855f7)"></button>
+        <button class="theme-dot" data-theme-pick="light" title="Light" style="background:linear-gradient(135deg,#ffffff,#93C5FD)"></button>
+      </div>
     </div>
   </aside>
 
@@ -260,6 +284,8 @@ tbody tr:last-child td { border-bottom: none; }
     <div class="topbar">
       <button class="mob-menu-btn" id="btn-menu">☰</button>
       <div class="topbar-controls">
+        <span class="market-pill" id="market-pill"><span class="market-dot"></span><span id="market-text">NSE</span></span>
+        <button class="theme-pill" id="theme-pill" title="Switch Theme">Obsidian</button>
         <button class="btn btn-ghost btn-ico" id="btn-ghost" title="Stealth Mode">👁️</button>
         <button class="btn btn-ghost btn-ico" id="btn-theme" title="Switch Theme">🔮</button>
         <button class="btn btn-success btn-sm" id="btn-buy">+ Buy</button>
@@ -525,7 +551,7 @@ async function fetchPrice(symbol) {
 document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-buy').addEventListener('click', openBuyModal);
     document.getElementById('btn-sell').addEventListener('click', openSellModal);
-    document.getElementById('btn-theme').addEventListener('click', toggleTheme);
+    document.getElementById('btn-theme').addEventListener('click', toggleTheme); const tp=document.getElementById('theme-pill'); if(tp) tp.addEventListener('click', toggleTheme); document.querySelectorAll('[data-theme-pick]').forEach(d=>d.addEventListener('click',()=>applyTheme(d.dataset.themePick))); applyTheme(localStorage.getItem('tb_pro_theme')||'obsidian'); updateMarketPill(); setInterval(updateMarketPill,60000);
     document.getElementById('btn-ghost').addEventListener('click', toggleGhostMode);
     document.getElementById('btn-menu').addEventListener('click', (e) => { document.getElementById('sidebar').classList.add('open'); e.stopPropagation(); });
     
@@ -603,14 +629,27 @@ function toggleGhostMode() {
   toast(isGhostMode ? 'Stealth Mode Activated' : 'Stealth Mode Disabled', 'info');
 }
 
-const themesList = ['aurora', 'hologram', 'light'];
-function toggleTheme() { 
+const themesList = ['obsidian', 'aurora', 'hologram', 'light'];
+const themeMeta = { obsidian:{label:'Obsidian',icon:'◆'}, aurora:{label:'Aurora',icon:'🔮'}, hologram:{label:'Hologram',icon:'🌌'}, light:{label:'Light',icon:'☀️'} };
+function applyTheme(target){
+  if(!themesList.includes(target)) target='obsidian';
+  document.documentElement.setAttribute('data-theme', target);
+  localStorage.setItem('tb_pro_theme', target);
+  const btn=document.getElementById('btn-theme'); if(btn) btn.innerHTML=themeMeta[target].icon;
+  const pill=document.getElementById('theme-pill'); if(pill) pill.textContent=themeMeta[target].label;
+  document.querySelectorAll('[data-theme-pick]').forEach(d=>d.classList.toggle('active', d.dataset.themePick===target));
+  const meta=document.querySelector('meta[name="theme-color"]'); if(meta) meta.content = target==='light' ? '#F3F4F6' : target==='obsidian' ? '#0D1B2A' : '#050510';
+}
+function toggleTheme() {
   let current = document.documentElement.getAttribute('data-theme');
   let nextIndex = (themesList.indexOf(current) + 1) % themesList.length;
-  let target = themesList[nextIndex];
-  document.documentElement.setAttribute('data-theme', target); 
-  localStorage.setItem('tb_pro_theme', target); 
-  document.getElementById('btn-theme').innerHTML = target === 'aurora' ? '🔮' : target === 'hologram' ? '🌌' : '☀️';
+  applyTheme(themesList[nextIndex]);
+}
+function updateMarketPill(){
+  const pill=document.getElementById('market-pill'); const txt=document.getElementById('market-text'); if(!pill||!txt) return;
+  const now=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Kolkata'}));
+  const mins=now.getHours()*60+now.getMinutes(); const open=now.getDay()>=1&&now.getDay()<=5&&mins>=555&&mins<=930;
+  pill.classList.toggle('open',open); txt.textContent=open?'NSE Open':'NSE Closed';
 }
 
 let currentPage = 'dashboard';
