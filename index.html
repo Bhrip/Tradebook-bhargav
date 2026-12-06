@@ -1010,7 +1010,7 @@ window.exportPnlCSV = function() {
 
 function renderPnl() {
   const el = document.getElementById('page-pnl'); const ct = Store.closedTrades;
-  if(ct.length === 0) { el.innerHTML = `<div style="text-align:center; padding: 100px 20px; color:var(--t3);">No realized P&L data yet.<br><br><button class="btn btn-primary" onclick="navigate('settings')">Import Dhan Tradebook</button></div>`; return; }
+  if(ct.length === 0) { el.innerHTML = `<div class="chart-card" style="margin-bottom:24px;padding:24px"><div class="chart-title">Trading Calendar</div><div style="color:var(--t3);padding:18px 0">No closed trades yet. Import Dhan or Zerodha Tradebook to build the calendar.</div></div><div style="text-align:center; padding: 40px 20px; color:var(--t3);">No realized P&L data yet.<br><br><button class="btn btn-primary" onclick="navigate('settings')">Import Tradebook</button></div>`; return; }
   const stockMap = {}; let totalPnl = 0; let totalGross = 0; let totalCharges = 0;
   ct.forEach(t => {
     if(!stockMap[t.symbol]) stockMap[t.symbol] = { pnl: 0, trades: 0 };
