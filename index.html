@@ -1040,9 +1040,12 @@ function renderSettings() {
     <div class="stats-grid" style="grid-template-columns:1fr;max-width:600px;">
       <div class="stat-card" style="border-color:var(--purp); box-shadow: 0 0 30px rgba(168,85,247,0.1);">
         <div class="stat-lbl" style="color: var(--purp)">Database Import Engine</div>
-        <div class="stat-sub" style="margin:8px 0 24px">Import your Dhan Tradebook file (CSV or Excel) to sync trades, holdings and P&L.</div>
-        <input type="file" id="dhan-csv-input" accept=".csv,.xlsx,.xls,.tsv" style="display:none;" onchange="window.importDhanCSV(event)"/>
-        <button class="btn btn-primary" style="width:100%" onclick="document.getElementById('dhan-csv-input').click()">Upload Dhan Tradebook</button>
+        <div class="stat-sub" style="margin:8px 0 24px">Import your broker Tradebook file (CSV or Excel) to sync trades, holdings and P&L.</div>
+        <input type="file" id="dhan-csv-input" accept=".csv,.xlsx,.xls,.tsv" style="display:none;" onchange="window.importBrokerCSV(event,'dhan')"/>
+        <button class="btn btn-primary" style="width:100%;margin-bottom:12px" onclick="document.getElementById('dhan-csv-input').click()">Upload Dhan Tradebook</button>
+        <input type="file" id="zerodha-csv-input" accept=".csv,.xlsx,.xls,.tsv" style="display:none;" onchange="window.importBrokerCSV(event,'zerodha')"/>
+        <button class="btn btn-success" style="width:100%" onclick="document.getElementById('zerodha-csv-input').click()">Upload Zerodha Tradebook</button>
+        <div class="stat-sub" style="margin-top:12px">Zerodha: use Console → Reports → Tradebook (EQ) CSV. Dhan: use Tradebook export CSV/Excel.</div>
       </div>
       <div class="stat-card"><div class="stat-lbl" style="color:var(--red)">System Purge</div><div class="stat-sub" style="margin:8px 0 24px; color:var(--t3)">Permanently destroy all local files.</div><button class="btn btn-danger" style="width:100%" onclick="if(confirm('Are you sure?')) { localStorage.removeItem('tb_v5_pro'); window.Store.rawTxns = []; window.Store.rebuildLedger(); window.location.reload(); }">Format Drive</button></div>
     </div>`;
@@ -1070,7 +1073,7 @@ function parseDhanDate(raw) {
   const d=new Date(v); return isNaN(d) ? '' : d.toISOString().slice(0,10);
 }
 function numVal(v){ return parseFloat(String(v??'').replace(/[₹,\s]/g,'')) || 0; }
-function importRows(rows) {
+function importRows(rows, broker) {
   const norm = rows.map(r => (r||[]).map(c => String(c??'').trim()));
   let headerIdx = norm.findIndex(r => { const j=r.join(' ').toLowerCase(); return (j.includes('quantity')||j.includes('qty')) && j.includes('price') && (j.includes('symbol')||j.includes('name')||j.includes('scrip')); });
   if(headerIdx < 0) headerIdx = 0;
@@ -1079,18 +1082,20 @@ function importRows(rows) {
   const symIdx = find('symbol','scrip','security','instrument','name');
   const typeIdx = find('buy/sell','trade type','side','transaction type','type');
   const dateIdx = find('trade date','date','order date');
-  const timeIdx = find('trade time','time');
+  const timeIdx = find('order_execution_time','execution time','trade time','time');
+  const segmentIdx = find('segment');
   const qtyIdx = find('quantity/lot','quantity','qty','traded qty','trade qty');
   const priceIdx = find('trade price','avg price','average price','price','rate');
   const statusIdx = find('status');
   const idIdx = find('trade id','order id','tradeid','orderid');
   const totalChargeIdx = headers.findIndex(h=>h.includes('total charges')||h==='charges'||h.includes('total charge'));
   const chargeIdxs = headers.map((h,i)=>({h,i})).filter(x=>['brokerage','stt','transaction charge','exchange charge','gst','sebi','stamp duty','turnover'].some(k=>x.h.includes(k))).map(x=>x.i);
-  if(symIdx<0||qtyIdx<0||priceIdx<0||dateIdx<0) { window.toast('Dhan columns not found. Use Tradebook export with Symbol/Name, Date, Qty, Price.','error'); return; }
+  if(symIdx<0||qtyIdx<0||priceIdx<0||dateIdx<0) { window.toast('Tradebook columns not found. Use broker export with Symbol/Name, Date, Qty, Price.','error'); return; }
   const seen = new Set(Store.rawTxns.map(t=>t.dhanKey).filter(Boolean));
   let added=0, skipped=0;
   for(let i=headerIdx+1;i<norm.length;i++){
     const row=norm[i]; if(!row.join('').trim()) continue;
+    if(broker==='zerodha' && segmentIdx>=0 && row[segmentIdx] && row[segmentIdx].toUpperCase()!=='EQ') { skipped++; continue; }
     if(statusIdx!==-1 && row[statusIdx] && !['traded','complete','completed','executed','success'].includes(row[statusIdx].toLowerCase())) { skipped++; continue; }
     const rawSym=row[symIdx]||''; if(!rawSym) { skipped++; continue; }
     const sym = (/^[A-Z0-9&\-\.]{2,20}$/.test(rawSym.toUpperCase()) && headers[symIdx].includes('symbol')) ? rawSym.toUpperCase().replace(/\.NS$|\.BO$/,'') : getCleanSymbol(rawSym);
@@ -1101,18 +1106,19 @@ function importRows(rows) {
     if(!sym||!pr||!qt) { skipped++; continue; }
     let charges = totalChargeIdx>=0 ? numVal(row[totalChargeIdx]) : chargeIdxs.reduce((a,idx)=>a+Math.abs(numVal(row[idx])),0);
     const tradeId = idIdx>=0 ? row[idIdx] : '';
-    const key = tradeId ? `id|${tradeId}` : `${sym}|${type}|${isoDate}|${timeIdx>=0?row[timeIdx]:''}|${qt}|${pr}`;
+    const key = tradeId ? `${broker||'broker'}|id|${tradeId}` : `${broker||'broker'}|${sym}|${type}|${isoDate}|${timeIdx>=0?row[timeIdx]:''}|${qt}|${pr}`;
     if(seen.has(key)) { skipped++; continue; }
     seen.add(key);
-    const tradeTs = new Date(isoDate+'T'+((timeIdx>=0&&row[timeIdx])?row[timeIdx]:'00:00:00')).getTime() || (Date.now()+added);
-    Store.rawTxns.push({ ts: tradeTs+added, type, symbol: sym, price: pr, qty: qt, date: isoDate, charges, notes: 'DHAN IMPORT', tag: 'Dhan', conviction: 3, dhanKey: key });
+    let timePart='00:00:00'; if(timeIdx>=0 && row[timeIdx]) { const tm=String(row[timeIdx]).match(/(\d{1,2}:\d{2}(:\d{2})?)/); if(tm) timePart=tm[1].length===5?tm[1]+':00':tm[1]; }
+    const tradeTs = new Date(isoDate+'T'+timePart).getTime() || (Date.now()+added);
+    Store.rawTxns.push({ ts: tradeTs+added, type, symbol: sym, price: pr, qty: qt, date: isoDate, charges, notes: (broker==='zerodha'?'ZERODHA IMPORT':'DHAN IMPORT'), tag: (broker==='zerodha'?'Zerodha':'Dhan'), conviction: 3, dhanKey: key });
     added++;
   }
   Store.rebuildLedger(); Store.save();
-  window.toast(`Dhan import: ${added} trades added${skipped?`, ${skipped} skipped`:''}`, added?'success':'error');
+  window.toast(`${broker==='zerodha'?'Zerodha':'Dhan'} import: ${added} trades added${skipped?`, ${skipped} skipped`:''}`, added?'success':'error');
   navigate('pnl');
 }
-window.importDhanCSV = function(event) {
+window.importBrokerCSV = function(event, broker) {
   const file = event.target.files[0]; if(!file) return;
   const name=file.name.toLowerCase();
   const reader = new FileReader();
@@ -1121,16 +1127,17 @@ window.importDhanCSV = function(event) {
       if(name.endsWith('.xlsx')||name.endsWith('.xls')) {
         const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array'});
         const ws = wb.Sheets[wb.SheetNames[0]];
-        importRows(XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}));
+        importRows(XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}), broker);
       } else {
         const text=e.target.result; const delim = name.endsWith('.tsv') || text.includes('\t') ? '\t' : ',';
-        importRows(text.split(/\r?\n/).map(l=>splitDelimited(l,delim)));
+        importRows(text.split(/\r?\n/).map(l=>splitDelimited(l,delim)), broker);
       }
-    } catch(err) { window.toast('Could not read this Dhan file','error'); }
+    } catch(err) { window.toast('Could not read this Tradebook file','error'); }
     event.target.value='';
   };
   if(name.endsWith('.xlsx')||name.endsWith('.xls')) reader.readAsArrayBuffer(file); else reader.readAsText(file);
 };
+window.importDhanCSV = function(event){ window.importBrokerCSV(event,'dhan'); };
 </script>
 </body>
 </html>
